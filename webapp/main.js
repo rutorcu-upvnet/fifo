@@ -9,11 +9,40 @@ document.getElementById('sendBtn').addEventListener('click', async () => {
     reader.onload = function (e) {
         const content = e.target.result;
         // Validar el contenido del archivo
-        const moduleRegex = /module\s+FIFO\s*#\s*\(([^)]*)\)\s*\(([^)]*)\)/s;
-        const match = content.match(moduleRegex);
+        // Permitir saltos de línea, espacios y comentarios entre partes
+        const moduleRegex = /module\s+FIFO\s*#\s*\(([^)]*)\)\s*\(([^)]*)\)/ms;
+        let match = content.match(moduleRegex);
         if (!match) {
-            alert('No se encontró el módulo FIFO con parámetros en el archivo.');
-            return;
+            // Intentar encontrar el módulo FIFO aunque los parámetros y puertos estén en líneas separadas
+            const moduleStart = content.match(/module\s+FIFO\s*#\s*\(/m);
+            if (!moduleStart) {
+                alert('No se encontró el módulo FIFO en el archivo.');
+                return;
+            }
+            // Extraer parámetros y puertos manualmente
+            const afterModule = content.slice(moduleStart.index);
+            // Buscar cierre de paréntesis de parámetros
+            let parenCount = 1, i = afterModule.indexOf('(') + 1, params = '', ports = '';
+            while (parenCount > 0 && i < afterModule.length) {
+                if (afterModule[i] === '(') parenCount++;
+                else if (afterModule[i] === ')') parenCount--;
+                if (parenCount > 0) params += afterModule[i];
+                i++;
+            }
+            // Buscar apertura de puertos
+            const portStart = afterModule.indexOf('(', i);
+            if (portStart === -1) {
+                alert('No se encontraron los puertos del módulo FIFO.');
+                return;
+            }
+            parenCount = 1; i = portStart + 1; ports = '';
+            while (parenCount > 0 && i < afterModule.length) {
+                if (afterModule[i] === '(') parenCount++;
+                else if (afterModule[i] === ')') parenCount--;
+                if (parenCount > 0) ports += afterModule[i];
+                i++;
+            }
+            match = [null, params, ports];
         }
         // Validar parámetros DEPTH y WIDTH
         const params = match[1];
@@ -21,19 +50,19 @@ document.getElementById('sendBtn').addEventListener('click', async () => {
             alert('Faltan los parámetros DEPTH y WIDTH en el módulo FIFO.');
             return;
         }
-        // Validar puertos
-        const ports = match[2];
+        // Validar puertos (permitiendo saltos de línea y espacios)
+        const ports = match[2].replace(/\s+/g, ' ');
         const requiredInputs = [
             /input\s+logic\s+CLOCK[ ,)]/,
             /input\s+logic\s+RESET_N[ ,)]/,
             /input\s+logic\s+CLEAR_N[ ,)]/,
             /input\s+logic\s+READ[ ,)]/,
             /input\s+logic\s+WRITE[ ,)]/,
-            new RegExp(`input logic \[WIDTH-1:0\] DATA_IN[ ,)]`)
+            /input\s+logic\s+\[WIDTH-1:0\]\s*DATA_IN[ ,)]/
         ];
         const requiredOutputs = [
-            new RegExp(`output logic \[WIDTH-1:0\] DATA_OUT[ ,)]`),
-            new RegExp(`output logic \[\$clog2\(DEPTH\)-1:0\] USE_DW[ ,)]`),
+            /output\s+logic\s+\[WIDTH-1:0\]\s*DATA_OUT[ ,)]/,
+            /output\s+logic\s+\[\$clog2\(DEPTH\)-1:0\]\s*USE_DW[ ,)]/,
             /output\s+logic\s+F_EMPTY_N[ ,)]/,
             /output\s+logic\s+F_FULL_N[ ,)]/
         ];
